@@ -11,14 +11,35 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-const mongoURI = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/groupby';
+const mongoURI = process.env.MONGO_URI || process.env.MONGODB_URI;
 
-mongoose.connect(mongoURI)
+if (!mongoURI) {
+  console.error('❌ Error: MONGO_URI is not defined in environment variables');
+  console.error('   → Please set MONGO_URI in your .env file');
+  process.exit(1);
+}
+
+// MongoDB connection options
+const mongooseOptions = {
+  serverSelectionTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+};
+
+mongoose.connect(mongoURI, mongooseOptions)
 .then(() => {
-  console.log(' MongDB connected successfully');
+  console.log('✓ MongoDB connected successfully');
 })
 .catch((err) => {
-  console.error('MongoDB connection error:', err.message);
+  console.error('✗ MongoDB connection error:', err.message);
+  console.error('   → Server will not start until MongoDB is connected');
+  if (err.message.includes('authentication failed')) {
+    console.error('   → Check your username and password in MONGO_URI');
+  } else if (err.message.includes('ENOTFOUND')) {
+    console.error('   → Check your cluster URL and network connection');
+  } else if (err.message.includes('IP')) {
+    console.error('   → Add your IP address to MongoDB Atlas IP Whitelist');
+  }
+  // Don't exit - let it retry or show the error
 });
 
 app.use('/api/auth', require('./routes/auth'));
@@ -42,8 +63,21 @@ app.use((req, res) => {
 const PORT = process.env.PORT || 5000;
 
 const startServer = () => {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`❌ Error: Port ${PORT} is already in use`);
+      console.error(`   → Another process is using port ${PORT}`);
+      console.error(`   → Kill the process: lsof -ti:${PORT} | xargs kill -9`);
+      console.error(`   → Or change the PORT in your .env file`);
+      process.exit(1);
+    } else {
+      console.error('❌ Server error:', err.message);
+      process.exit(1);
+    }
   });
 };
 
@@ -52,4 +86,3 @@ mongoose.connection.once('open', () => {
 });
 
 module.exports = app;
-
